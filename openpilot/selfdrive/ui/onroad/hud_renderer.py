@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from openpilot.common.constants import CV
 from openpilot.selfdrive.carrot.deceleration_source import deceleration_source_presentation
 from openpilot.selfdrive.ui.onroad.exp_button import ExpButton
+from openpilot.selfdrive.ui.onroad.fuel_info import draw_fuel_info, fuel_info_items
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.hardware.usbgpu import usbgpu_badge_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
@@ -199,6 +200,7 @@ class HudRenderer(Widget):
     self._show_device_state = 0
     self._show_date_time = 0
     self._show_tpms = 1
+    self._tbt_box = None  # where the navigation box was drawn this frame, if it was
     self._show_plot_mode = 0
     self._cc_only = 0
     self._longitudinal_personality = 7
@@ -287,6 +289,7 @@ class HudRenderer(Widget):
       COLORS.HEADER_GRADIENT_END,
     )
 
+    self._tbt_box = None
     if self.is_cruise_available:
       self._draw_set_speed_carrot(rect)
 
@@ -302,6 +305,7 @@ class HudRenderer(Widget):
 
     self._draw_date_time(rect)
     self._draw_tpms(rect)
+    self._draw_fuel_info(rect)
     self._draw_egpu_badge(rect)
     self._draw_cruise_speed_animation(rect)
 
@@ -1091,6 +1095,19 @@ class HudRenderer(Widget):
     if self._show_tpms in (2, 3):
       self._draw_tpms_values(bx, rect.y + rect.height - 125, dw, fl, fr, rl_v, rr)
 
+  def _draw_fuel_info(self, rect: rl.Rectangle) -> None:
+    # carrot: the cluster's distance to empty and average fuel economy (see fuel_info.py)
+    if rect.width < 1200:
+      return
+    try:
+      car_state = ui_state.sm['carState']
+      items = fuel_info_items(car_state.fuelRange, car_state.fuelEconomy)
+    except Exception:
+      return
+    # TPMS shown at the bottom (ShowTpms 2/3) takes the same corner, so the box sits above its values
+    bottom = rect.y + rect.height - (260 if self._show_tpms in (2, 3) else 20)
+    draw_fuel_info(rect, items, self._font_display, self._tbt_box, bottom)
+
   def _draw_tpms_values(
     self, bx: float, by: float, dw: float,
     fl: float, fr: float, rl_v: float, rr: float,
@@ -1279,6 +1296,7 @@ class HudRenderer(Widget):
 
     tbt_x = int(rect.x + rect.width - 800)
     tbt_y = int(rect.y + rect.height - 250)
+    self._tbt_box = rl.Rectangle(tbt_x, tbt_y - 60, 790, 300)
 
     self._draw_round_box(
       tbt_x,

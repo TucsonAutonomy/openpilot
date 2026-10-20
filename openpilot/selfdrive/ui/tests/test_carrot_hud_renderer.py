@@ -601,6 +601,9 @@ def test_render_draws_each_hud_section_in_order(hud_module, monkeypatch):
   monkeypatch.setattr(renderer, "_refresh_hud_params", lambda now: calls.append(("params", now)))
   monkeypatch.setattr(renderer, "_draw_date_time", lambda rect: calls.append("date"))
   monkeypatch.setattr(renderer, "_draw_tpms", lambda rect: calls.append("tpms"))
+  # the navigation box drawn last frame must not move this frame's fuel info
+  renderer._tbt_box = "last frame"
+  monkeypatch.setattr(renderer, "_draw_fuel_info", lambda rect: calls.append(("fuel", renderer._tbt_box)))
   monkeypatch.setattr(renderer, "_draw_egpu_badge", lambda rect: calls.append("egpu"))
   monkeypatch.setattr(renderer, "_draw_cruise_speed_animation", lambda rect: calls.append("animation"))
   monkeypatch.setattr(module.rl, "draw_rectangle_gradient_v", lambda *args: calls.append("header"))
@@ -615,9 +618,69 @@ def test_render_draws_each_hud_section_in_order(hud_module, monkeypatch):
     ("plot", 6),
     "date",
     "tpms",
+    ("fuel", None),
     "egpu",
     "animation",
   ]
+
+
+@pytest.mark.parametrize("navigating", (True, False))
+def test_turn_info_records_where_the_navigation_box_is_drawn(hud_module, monkeypatch, navigating):
+  module, _ = hud_module
+  renderer = object.__new__(module.HudRenderer)
+  renderer._tbt_box = None
+  renderer._font_bold = object()
+  info = {"n_go_pos_dist": 1200 if navigating else 0, "n_go_pos_time": 300, "tbt_main_text": "", "x_turn_info": 0,
+          "x_dist_to_turn": 0, "atc_type": "", "sdi_descr": "", "road_name": ""}
+  boxes = []
+  monkeypatch.setattr(renderer, "_get_turn_info_hud_data", lambda: info)
+  monkeypatch.setattr(renderer, "_draw_round_box", lambda x, y, w, h, *args, **kwargs: boxes.append(module.rl.Rectangle(x, y, w, h)))
+  monkeypatch.setattr(renderer, "_format_eta_text", lambda value: "")
+  monkeypatch.setattr(renderer, "_format_go_pos_distance_text", lambda value: "")
+
+  renderer._draw_turn_info_hud(module.rl.Rectangle(30, 30, 2100, 1020))
+
+  if navigating:
+    assert renderer._tbt_box == module.rl.Rectangle(1330, 740, 790, 300) == boxes[0]
+  else:
+    assert renderer._tbt_box is None and boxes == []
+
+
+@pytest.mark.parametrize(("show_tpms", "bottom"), ((0, 1030), (1, 1030), (2, 790), (3, 790)))
+@pytest.mark.parametrize("navigating", (False, True))
+def test_fuel_info_gets_values_navigation_box_and_bottom(hud_module, monkeypatch, show_tpms, bottom, navigating):
+  module, fake_ui_state = hud_module
+  renderer = object.__new__(module.HudRenderer)
+  renderer._show_tpms = show_tpms
+  renderer._font_display = "display font"
+  renderer._tbt_box = module.rl.Rectangle(1330, 740, 790, 300) if navigating else None
+  fake_ui_state.sm = {"carState": SimpleNamespace(fuelRange=645.0, fuelEconomy=18.6)}
+  calls = []
+  monkeypatch.setattr(module, "draw_fuel_info", lambda *args: calls.append(args))
+
+  rect = module.rl.Rectangle(30, 30, 2100, 1020)
+  renderer._draw_fuel_info(rect)
+
+  assert calls == [(rect, [("주행 가능", "645", "km"), ("평균 연비", "18.6", "km/L")], "display font", renderer._tbt_box, bottom)]
+
+
+@pytest.mark.parametrize(("width", "car_state"), (
+  (1000, SimpleNamespace(fuelRange=645.0, fuelEconomy=18.6)),  # small screens have no room
+  (2100, SimpleNamespace()),  # a carState without the fields draws nothing instead of failing
+))
+def test_fuel_info_is_skipped_without_room_or_fields(hud_module, monkeypatch, width, car_state):
+  module, fake_ui_state = hud_module
+  renderer = object.__new__(module.HudRenderer)
+  renderer._show_tpms = 0
+  renderer._font_display = "display font"
+  renderer._tbt_box = None
+  fake_ui_state.sm = {"carState": car_state}
+  calls = []
+  monkeypatch.setattr(module, "draw_fuel_info", lambda *args: calls.append(args))
+
+  renderer._draw_fuel_info(module.rl.Rectangle(30, 30, width, 1020))
+
+  assert calls == []
 
 
 def test_vehicle_navigation_profile_does_not_force_speed_with_cruise_off(hud_module):

@@ -636,6 +636,11 @@ class CarState(CarStateBase):
     ret.tpms.rl = tpms_unit * cp.vl["TPMS11"]["PRESSURE_RL"]
     ret.tpms.rr = tpms_unit * cp.vl["TPMS11"]["PRESSURE_RR"]
 
+    # carrot: the cluster's trip computer, as it shows it (km and km/L on the Tucson). CLU13 is optional in
+    # get_can_parsers, so a car that never sends it keeps both at 0 without failing CAN validity.
+    ret.fuelRange = cp.vl["CLU13"]["CF_Clu_DTE"]
+    ret.fuelEconomy = cp.vl["CLU13"]["CF_Clu_AvgFCI"]
+
     cluSpeed = cp.vl["CLU11"]["CF_Clu_Vanz"]
     decimal = cp.vl["CLU11"]["CF_Clu_VanzDecimal"]
     if 0. < decimal < 0.5:
@@ -1424,8 +1429,8 @@ class CarState(CarStateBase):
       return self.get_can_parsers_canfd(CP)
 
     return {
-      # EMS21 carries SCR_UREA_LEVEL on diesel platforms. NaN frequency makes
-      # it optional, so gasoline/EV platforms do not fail CAN validity.
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [("EMS21", math.nan)], 0),
+      # EMS21 carries SCR_UREA_LEVEL on diesel platforms and CLU13 the cluster's distance to empty and
+      # average fuel economy. NaN frequency makes them optional, so cars without them do not fail CAN validity.
+      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [("EMS21", math.nan), ("CLU13", math.nan)], 0),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
     }
