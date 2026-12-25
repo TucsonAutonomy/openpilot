@@ -1,14 +1,18 @@
-"""carrot: the cluster's trip computer (distance to empty, average fuel economy) in the bottom-right corner.
+"""carrot: the cluster's outside temperature and trip computer (distance to empty, average fuel economy) in the
+bottom-right corner.
 
-Normally a two-row box above the bottom border. While the navigation box takes that corner, the same values
-move to one line just above it, as wide as the navigation box. Nothing is drawn when the car reports neither.
+Normally a box above the bottom border, one row per value. While the navigation box takes that corner, the same
+values move to one line just above it, at least as wide as the navigation box. A value the car does not report is
+left out, and nothing is drawn when it reports none.
 """
+import math
+
 import pyray as rl
 
 from openpilot.system.ui.lib.text_draw import draw_text_ui_style
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
-# two-row box
+# box, one row per value
 BOX_LABEL_SIZE = 26
 BOX_VALUE_SIZE = 55
 BOX_PAD = 20
@@ -16,7 +20,7 @@ BOX_ROW_HEIGHT = 98
 BOX_LABEL_GAP = 28  # between a label and its value
 BOX_RADIUS = 28
 BOX_RIGHT_MARGIN = 20
-BOX_VALUE_TEMPLATES = {"km": "999", "km/L": "99.9"}  # by unit; keeps the box width steady as the numbers change
+BOX_VALUE_TEMPLATES = {"°C": "-99", "km": "999", "km/L": "99.9"}  # by unit; keeps the box width steady as the numbers change
 
 # one line above the navigation box
 LINE_LABEL_SIZE = 34
@@ -26,6 +30,7 @@ LINE_PAD = 22
 LINE_GAP = 15  # above the navigation box
 LINE_ITEM_GAP = 8
 LINE_RADIUS = 20
+LINE_SHORT_LABELS = {"바깥 기온": "기온", "주행 가능": "주행", "평균 연비": "연비"}  # so three values keep the text size
 SEPARATOR_WIDTH = 18  # a drawn divider: the font atlases have no box-drawing glyph and "|" sits low
 
 UNIT_GAP = 8  # between a value and its unit
@@ -37,9 +42,14 @@ DEFAULT_BASELINE = 0.86  # bottom of the digits as a fraction of the line height
 _baselines: dict[int, float] = {}
 
 
-def fuel_info_items(fuel_range: float, fuel_economy: float) -> list[tuple[str, str, str]]:
-  """(label, value, unit) rows for what the car reports; a value of 0 means it is not reported."""
+def fuel_info_items(fuel_range: float, fuel_economy: float, outside_temp: float | None = None) -> list[tuple[str, str, str]]:
+  """(label, value, unit) rows for what the car reports.
+
+  A range or economy of 0 means it is not reported; 0 °C is a real reading, so a missing temperature is None.
+  """
   items = []
+  if outside_temp is not None:
+    items.append(("바깥 기온", str(math.floor(outside_temp + 0.5)), "°C"))  # whole degrees, never "-0"
   if fuel_range > 0:
     items.append(("주행 가능", f"{fuel_range:.0f}", "km"))
   if fuel_economy > 0:
@@ -93,7 +103,9 @@ def _draw_box(rect: rl.Rectangle, items, font, bottom: float) -> None:
 
 
 def _draw_line(items, font, nav_box: rl.Rectangle) -> None:
-  parts = []  # (text, size, color); text None is the divider between the two values
+  if len(items) > 2:
+    items = [(LINE_SHORT_LABELS.get(label, label), value, unit) for label, value, unit in items]
+  parts = []  # (text, size, color); text None is the divider between two values
   for i, (label, value, unit) in enumerate(items):
     if i:
       parts.append((None, 0, LABEL_COLOR))

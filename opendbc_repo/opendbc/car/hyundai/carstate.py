@@ -641,6 +641,14 @@ class CarState(CarStateBase):
     ret.fuelRange = cp.vl["CLU13"]["CF_Clu_DTE"]
     ret.fuelEconomy = cp.vl["CLU13"]["CF_Clu_AvgFCI"]
 
+    # carrot: the outside temperature the climate control sends to the cluster, in 0.5 deg C steps. Optional like
+    # CLU13. 0 deg C is a real reading, so a flag tells it from "not reported"; the range check drops unfilled
+    # bytes (0x00 reads -41, 0xFF reads 86.5).
+    outside_temp = cp.vl["DATC11"]["CR_Datc_OutTempC"]
+    if cp.ts_nanos["DATC11"]["CR_Datc_OutTempC"] > 0 and -40 <= outside_temp <= 60:
+      ret.outsideTemp = outside_temp
+      ret.outsideTempValid = True
+
     cluSpeed = cp.vl["CLU11"]["CF_Clu_Vanz"]
     decimal = cp.vl["CLU11"]["CF_Clu_VanzDecimal"]
     if 0. < decimal < 0.5:
@@ -1429,8 +1437,9 @@ class CarState(CarStateBase):
       return self.get_can_parsers_canfd(CP)
 
     return {
-      # EMS21 carries SCR_UREA_LEVEL on diesel platforms and CLU13 the cluster's distance to empty and
-      # average fuel economy. NaN frequency makes them optional, so cars without them do not fail CAN validity.
-      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [("EMS21", math.nan), ("CLU13", math.nan)], 0),
+      # EMS21 carries SCR_UREA_LEVEL on diesel platforms, CLU13 the cluster's distance to empty and average
+      # fuel economy and DATC11 the outside temperature. NaN frequency makes them optional, so cars without
+      # them do not fail CAN validity.
+      Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [("EMS21", math.nan), ("CLU13", math.nan), ("DATC11", math.nan)], 0),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
     }

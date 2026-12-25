@@ -648,24 +648,26 @@ def test_turn_info_records_where_the_navigation_box_is_drawn(hud_module, monkeyp
 
 @pytest.mark.parametrize(("show_tpms", "bottom"), ((0, 1030), (1, 1030), (2, 790), (3, 790)))
 @pytest.mark.parametrize("navigating", (False, True))
-def test_fuel_info_gets_values_navigation_box_and_bottom(hud_module, monkeypatch, show_tpms, bottom, navigating):
+@pytest.mark.parametrize(("temp_valid", "temp_items"), ((True, [("바깥 기온", "-3", "°C")]), (False, [])))
+def test_fuel_info_gets_values_navigation_box_and_bottom(hud_module, monkeypatch, show_tpms, bottom, navigating, temp_valid, temp_items):
   module, fake_ui_state = hud_module
   renderer = object.__new__(module.HudRenderer)
   renderer._show_tpms = show_tpms
   renderer._font_display = "display font"
   renderer._tbt_box = module.rl.Rectangle(1330, 740, 790, 300) if navigating else None
-  fake_ui_state.sm = {"carState": SimpleNamespace(fuelRange=645.0, fuelEconomy=18.6)}
+  fake_ui_state.sm = {"carState": SimpleNamespace(fuelRange=645.0, fuelEconomy=18.6, outsideTemp=-3.0, outsideTempValid=temp_valid)}
   calls = []
   monkeypatch.setattr(module, "draw_fuel_info", lambda *args: calls.append(args))
 
   rect = module.rl.Rectangle(30, 30, 2100, 1020)
   renderer._draw_fuel_info(rect)
 
-  assert calls == [(rect, [("주행 가능", "645", "km"), ("평균 연비", "18.6", "km/L")], "display font", renderer._tbt_box, bottom)]
+  items = temp_items + [("주행 가능", "645", "km"), ("평균 연비", "18.6", "km/L")]
+  assert calls == [(rect, items, "display font", renderer._tbt_box, bottom)]
 
 
 @pytest.mark.parametrize(("width", "car_state"), (
-  (1000, SimpleNamespace(fuelRange=645.0, fuelEconomy=18.6)),  # small screens have no room
+  (1000, SimpleNamespace(fuelRange=645.0, fuelEconomy=18.6, outsideTemp=-3.0, outsideTempValid=True)),  # small screens have no room
   (2100, SimpleNamespace()),  # a carState without the fields draws nothing instead of failing
 ))
 def test_fuel_info_is_skipped_without_room_or_fields(hud_module, monkeypatch, width, car_state):

@@ -285,6 +285,8 @@ struct CarState {
   cruiseLampOn @94 :Bool; # carrot: factory cruise SET lamp state (for CC-only cruise on/off sound). @93 is upstream's radarInput.
   fuelRange @95 :Float32; # carrot: cluster distance to empty (CLU13 CF_Clu_DTE, km), 0 when not reported
   fuelEconomy @96 :Float32; # carrot: cluster average fuel economy (CLU13 CF_Clu_AvgFCI, km/L), 0 when not reported
+  outsideTemp @97 :Float32; # carrot: outside temperature sent to the cluster (DATC11 CR_Datc_OutTempC, deg C); see outsideTempValid
+  outsideTempValid @98 :Bool; # carrot: outsideTemp was reported by the car (0 deg C is a real reading)
   struct Tpms {
     fl @0 :Float32;
     fr @1 :Float32;

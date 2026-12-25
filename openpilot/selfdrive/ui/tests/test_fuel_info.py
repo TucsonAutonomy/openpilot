@@ -65,6 +65,14 @@ def test_items_format_and_skip_unreported_values(fuel):
   assert module.fuel_info_items(0.0, 18.6) == [("평균 연비", "18.6", "km/L")]
   assert module.fuel_info_items(645.0, 0.0) == [("주행 가능", "645", "km")]
   assert module.fuel_info_items(0.0, -1.0) == []
+  assert module.fuel_info_items(645.0, 18.6, -3.0) == [("바깥 기온", "-3", "°C"), ("주행 가능", "645", "km"), ("평균 연비", "18.6", "km/L")]
+  assert module.fuel_info_items(0.0, 0.0, 0.0) == [("바깥 기온", "0", "°C")]  # freezing point is a reading, not "missing"
+
+
+@pytest.mark.parametrize(("temp", "text"), [(-12.0, "-12"), (-3.0, "-3"), (-2.5, "-2"), (-1.0, "-1"), (-0.5, "0"), (0.5, "1"), (27.0, "27")])
+def test_temperature_is_whole_degrees_without_a_negative_zero(fuel, temp, text):
+  module, _ = fuel
+  assert module.fuel_info_items(0, 0, temp) == [("바깥 기온", text, "°C")]
 
 
 def test_nothing_is_drawn_without_values(fuel):
@@ -123,6 +131,36 @@ def test_single_value_draws_one_row_without_a_divider(fuel):
   assert calls[0][1].height == module.BOX_ROW_HEIGHT + module.BOX_PAD
   assert [c[1] for c in texts(calls)] == ["주행 가능", "km", "645"]
   assert not [c for c in calls if c[0] == "divider"]
+
+
+def test_temperature_adds_a_row_on_top_and_leaves_the_others_in_place(fuel):
+  module, calls = fuel
+  rect = module.rl.Rectangle(30, 30, 2100, 1020)
+  module.draw_fuel_info(rect, module.fuel_info_items(645, 18.6), None, None, 1030)
+  two_rows, two_rows_box = texts(calls), calls[0][1]
+  calls.clear()
+  module.draw_fuel_info(rect, module.fuel_info_items(645, 18.6, -3.0), None, None, 1030)
+
+  box = calls[0][1]
+  assert (box.x, box.width, box.y + box.height) == (two_rows_box.x, two_rows_box.width, two_rows_box.y + two_rows_box.height)
+  assert box.height == module.BOX_ROW_HEIGHT * 3 + module.BOX_PAD
+  assert [c[1] for c in texts(calls)[:3]] == ["바깥 기온", "°C", "-3"]
+  assert texts(calls)[3:] == two_rows
+  assert len([c for c in calls if c[0] == "divider"]) == 2
+
+
+def test_navigation_line_shortens_the_labels_of_three_values(fuel):
+  module, calls = fuel
+  nav = module.rl.Rectangle(1330, 740, 790, 300)
+  module.draw_fuel_info(module.rl.Rectangle(30, 30, 2100, 1020), module.fuel_info_items(645, 18.6, -3.0), None, nav, 1030)
+
+  line = calls[0][1]
+  assert [c[1] for c in texts(calls)] == ["기온", "-3", "°C", "주행", "645", "km", "연비", "18.6", "km/L"]
+  assert {c[4] for c in texts(calls)} == {module.LINE_LABEL_SIZE, module.LINE_VALUE_SIZE}  # the text is not made smaller
+  assert len([c for c in calls if c[0] == "divider"]) == 2
+  assert line.x + line.width == nav.x + nav.width
+  assert (line.y + line.height, line.height) == (nav.y - module.LINE_GAP, module.LINE_HEIGHT)
+  assert texts(calls)[0][2] >= line.x + module.LINE_PAD - 1e-6
 
 
 def test_navigation_moves_the_values_to_one_line_as_wide_as_its_box(fuel):

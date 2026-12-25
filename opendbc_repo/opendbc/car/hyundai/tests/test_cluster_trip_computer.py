@@ -1,4 +1,4 @@
-"""carrot: the cluster's distance to empty and average fuel economy (CLU13) reach CarState, and stay optional."""
+"""carrot: the cluster's distance to empty and fuel economy (CLU13) and outside temperature (DATC11) reach CarState, and stay optional."""
 import pytest
 
 from opendbc.can import CANPacker
@@ -8,6 +8,7 @@ from opendbc.car.hyundai import carstate, hyundaicanfd, interface
 from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags
 
 CLU13 = 0x50C
+DATC11 = 0x44
 
 
 @pytest.fixture(params=[True, False], ids=["cc_only", "scc"])
@@ -44,8 +45,13 @@ def _clu13(**values):
   return CANPacker(DBC[CAR.HYUNDAI_TUCSON][Bus.pt]).make_can_msg("CLU13", 0, values)
 
 
-def test_clu13_is_optional_on_the_powertrain_bus(car_interface):
-  assert car_interface.can_parsers[Bus.pt].message_states[CLU13].ignore_alive
+def _datc11(raw_temp):
+  return DATC11, bytes([0, 0, 0, raw_temp, 0, 0, 0, 0]), 0
+
+
+@pytest.mark.parametrize("address", [CLU13, DATC11])
+def test_messages_are_optional_on_the_powertrain_bus(car_interface, address):
+  assert car_interface.can_parsers[Bus.pt].message_states[address].ignore_alive
 
 
 def test_cluster_values_reach_car_state(car_interface):
@@ -60,7 +66,23 @@ def test_missing_clu13_reads_zero(car_interface):
   assert (CS.fuelRange, CS.fuelEconomy) == (0, 0)
 
 
-def test_missing_clu13_never_fails_can_validity(car_interface):
-  # registered with NaN frequency, so seconds without CLU13 must not mark it invalid
-  state = car_interface.can_parsers[Bus.pt].message_states[CLU13]
+@pytest.mark.parametrize("address", [CLU13, DATC11])
+def test_missing_messages_never_fail_can_validity(car_interface, address):
+  # registered with NaN frequency, so seconds without them must not mark CAN invalid
+  state = car_interface.can_parsers[Bus.pt].message_states[address]
   assert state.valid(state.first_seen_nanos + 30_000_000_000, False)
+
+
+# 76 is what the Tucson sent while its cluster showed -3
+@pytest.mark.parametrize(("raw", "temp"), [(76, -3.0), (82, 0.0), (77, -2.5), (2, -40.0), (136, 27.0), (202, 60.0)])
+def test_outside_temperature_reaches_car_state(car_interface, raw, temp):
+  CS = car_interface.update([(1_000_000_000, [_datc11(raw)])])
+  assert CS.outsideTempValid
+  assert CS.outsideTemp == temp
+
+
+@pytest.mark.parametrize("frames", [[], [_datc11(0x00)], [_datc11(0xFF)]], ids=["missing", "unfilled", "all_ones"])
+def test_missing_or_unfilled_outside_temperature_is_not_valid(car_interface, frames):
+  CS = car_interface.update([(1_000_000_000, frames)])
+  assert not CS.outsideTempValid
+  assert CS.outsideTemp == 0
